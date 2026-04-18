@@ -1,180 +1,613 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TerraCode</title>
+terracode/
+├── app/
+│   ├── layout.tsx          # meta, OG tags, fonts
+│   ├── page.tsx            # /
+│   ├── catalog/page.tsx    # /catalog
+│   ├── product/[id]/page.tsx
+│   └── cart/page.tsx
+├── components/
+│   ├── Navbar.tsx
+│   ├── Orb.tsx
+│   ├── ProductCard.tsx
+│   └── SeedPassport.tsx
+├── data/products.ts
+└── lib/cart-store.ts       # Zustand
+import { useState, useEffect, useRef, useMemo } from "react";
 
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+// ─── DATA ───────────────────────────────────────────────
+const PRODUCTS = [
+  { id: "TC-001", name: "Terra Gold", tagline: "Классическая архивная линия", description: "Стабильная генетика с многолетней историей. Каждый экземпляр пронумерован и верифицирован. Архивный экземпляр № TC-001 является основой коллекции TerraCode.", collection: "Signature", price: 120, tags: ["Редкость", "Архив", "Классика"], specs: { stability: 94, rarity: 3, generation: "F1", origin: "Центральная Европа" } },
+  { id: "TC-002", name: "Shadow Leaf", tagline: "Редкая тёмная генетика", description: "Уникальная тёмно-пигментированная линия с исключительными характеристиками. Ограниченная серия — только 200 экземпляров в мировом архиве.", collection: "Reserve", price: 280, tags: ["Лимитированная серия", "Редкий", "Элитный"], specs: { stability: 88, rarity: 5, generation: "F3", origin: "Северная Европа" } },
+  { id: "TC-003", name: "CBD Calm", tagline: "Сбалансированная исследовательская линия", description: "Специализированная линия для научных архивов. Точный профиль соединений, идеально сбалансированный состав.", collection: "Archive", price: 180, tags: ["Исследование", "Баланс", "Наука"], specs: { stability: 97, rarity: 2, generation: "F2", origin: "Средиземноморье" } },
+  { id: "TC-004", name: "Crystal Peak", tagline: "Высокогорная элитная линия", description: "Адаптированная к экстремальным условиям генетика с кристаллической морфологией. Коллекционный архивный экземпляр высшей категории.", collection: "Reserve", price: 350, tags: ["Элитный", "Горная", "Кристаллическая"], specs: { stability: 91, rarity: 5, generation: "S1", origin: "Высокогорье" } },
+  { id: "TC-005", name: "Green Matrix", tagline: "Базовая стабильная линия", description: "Оптимизированная для архивного хранения линия с предсказуемыми характеристиками. Идеально для начала коллекции.", collection: "Signature", price: 90, tags: ["Стабильная", "Базовая", "Начало"], specs: { stability: 99, rarity: 1, generation: "F1", origin: "Западная Европа" } },
+  { id: "TC-006", name: "Violet Haze", tagline: "Антоциановая архивная редкость", description: "Исключительная пигментация с антоциановым профилем. Один из самых визуально уникальных экземпляров в каталоге TerraCode.", collection: "Archive", price: 210, tags: ["Уникальный", "Антоциан", "Визуальный"], specs: { stability: 85, rarity: 4, generation: "F4", origin: "Южная Европа" } },
+];
 
-<style>
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
+const ACCENT = "#6DDE52";
+
+function getRarityStars(n) { return "◆".repeat(n) + "◇".repeat(5 - n); }
+
+function generateQRMatrix(id) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) { hash = ((hash << 5) - hash) + id.charCodeAt(i); hash |= 0; }
+  return Array.from({ length: 21 }, (_, r) =>
+    Array.from({ length: 21 }, (_, c) => {
+      const inFinder = (r < 7 && c < 7) || (r < 7 && c > 13) || (r > 13 && c < 7);
+      if (inFinder) {
+        const fr = r > 13 ? r - 14 : r; const fc = c > 13 ? c - 14 : c;
+        if (fr === 0 || fr === 6 || fc === 0 || fc === 6) return 1;
+        if (fr >= 2 && fr <= 4 && fc >= 2 && fc <= 4) return 1;
+        return 0;
+      }
+      return Math.abs((hash ^ (r * 37 + c * 17 + r * c)) % 3) === 0 ? 1 : 0;
+    })
+  );
 }
 
-body {
-    font-family: 'Inter', sans-serif;
-    background: #000;
-    color: #fff;
-    overflow-x: hidden;
-}
-
-section {
-    padding: 100px 20px;
-    text-align: center;
-}
-
-/* HERO */
-
-.hero {
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-}
-
-.hero h1 {
-    font-size: 60px;
-    font-weight: 600;
-    letter-spacing: -1px;
-}
-
-.hero p {
-    margin-top: 20px;
-    font-size: 20px;
-    color: #aaa;
-}
-
-.btn {
-    margin-top: 40px;
-    padding: 12px 30px;
-    border: 1px solid #fff;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    transition: 0.3s;
-}
-
-.btn:hover {
-    background: #fff;
-    color: #000;
-}
-
-/* ANIMATED OBJECT */
-
-.seed {
-    width: 120px;
-    height: 120px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, #7ED957, #1a1a1a);
-    margin-bottom: 40px;
-    animation: float 6s ease-in-out infinite;
-}
-
-@keyframes float {
-    0%,100% { transform: translateY(0px); }
-    50% { transform: translateY(-20px); }
-}
-
-/* PHILOSOPHY */
-
-.philosophy {
-    background: #fff;
-    color: #000;
-}
-
-.philosophy p {
-    font-size: 24px;
-    max-width: 600px;
-    margin: auto;
-    line-height: 1.6;
-}
-
-/* PRODUCTS */
-
-.products {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 40px;
-}
-
-.card {
-    padding: 40px;
-    border: 1px solid #222;
-    transition: 0.4s;
-}
-
-.card:hover {
-    transform: translateY(-10px);
-    border-color: #7ED957;
-}
-
-.card h3 {
-    margin-bottom: 10px;
-}
-
-.card p {
-    color: #aaa;
-}
-
-/* FOOTER */
-
-footer {
-    padding: 50px;
-    text-align: center;
-    font-size: 14px;
-    color: #777;
-}
-
-</style>
-</head>
-
-<body>
-
-<section class="hero">
-    <div class="seed"></div>
-    <h1>TerraCode</h1>
-    <p>Генетика. Закодированная природой.</p>
-    <button class="btn">Исследовать</button>
-</section>
-
-<section class="philosophy">
-    <p>
-        Мы не продаём продукт.<br>
-        Мы сохраняем генетику.<br><br>
-        Каждое семя — это код.
-    </p>
-</section>
-
-<section>
-    <h2 style="margin-bottom:50px;">Коллекция</h2>
-
-    <div class="products">
-
-        <div class="card">
-            <h3>Terra Gold</h3>
-            <p>Классическая стабильная линия</p>
-        </div>
-
-        <div class="card">
-            <h3>Shadow Leaf</h3>
-            <p>Редкая тёмная генетика</p>
-        </div>
-
-        <div class="card">
-            <h3>CBD Calm</h3>
-            <p>Сбалансированная линия</p>
-        </div>
-
+// ─── ORB VISUAL ─────────────────────────────────────────
+function Orb({ size = 160, glow = true }) {
+  return (
+    <div style={{ position: "relative", width: size, height: size }}>
+      <div style={{
+        width: size, height: size, borderRadius: "50%",
+        background: `radial-gradient(circle at 35% 30%, ${ACCENT}cc, ${ACCENT}44 40%, transparent 70%), radial-gradient(circle at 65% 70%, #0a4d1a, #000)`,
+        boxShadow: glow ? `0 0 ${size * 0.5}px ${ACCENT}44, 0 ${size * 0.2}px ${size * 0.4}px rgba(0,0,0,0.6)` : "none",
+        position: "relative",
+      }}>
+        <div style={{ position: "absolute", top: "18%", left: "23%", width: "28%", height: "15%", borderRadius: "50%", background: "rgba(255,255,255,0.38)", filter: "blur(6px)", transform: "rotate(-30deg)" }} />
+      </div>
+      {glow && [0, 1, 2].map(i => (
+        <div key={i} style={{
+          position: "absolute", top: "50%", left: "50%",
+          width: size, height: size, borderRadius: "50%",
+          border: `1px solid ${ACCENT}`,
+          transform: "translate(-50%, -50%)",
+          animation: `pulse-ring 3s ${i}s ease-out infinite`,
+        }} />
+      ))}
     </div>
-</section>
+  );
+}
 
-<footer>
-    © 2026 TerraCode. 18+ | Только для коллекционных целей
-</footer>
+// ─── PRODUCT CARD ────────────────────────────────────────
+function ProductCard({ product, dark, fg, border, navigate, addToCart, style = {} }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        background: dark ? "#0a0a0a" : "#fff",
+        border: `1px solid ${hovered ? ACCENT : border}`,
+        padding: 40, cursor: "pointer", position: "relative",
+        transform: hovered ? "translateY(-12px)" : "none",
+        transition: "all 0.4s cubic-bezier(.25,.46,.45,.94)",
+        boxShadow: hovered ? `0 24px 60px rgba(0,0,0,0.4), 0 0 40px ${ACCENT}11` : "none",
+        ...style,
+      }}
+    >
+      <div style={{ animation: hovered ? "float 4s ease-in-out infinite" : "none", display: "inline-block", marginBottom: 32 }}>
+        <Orb size={80} glow={hovered} />
+      </div>
+      <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 3, color: ACCENT, marginBottom: 8 }}>{product.collection}</div>
+      <h3 onClick={() => navigate("product", product)} style={{ fontSize: 24, fontWeight: 500, marginBottom: 8, letterSpacing: -0.5, color: fg }}>{product.name}</h3>
+      <p style={{ fontSize: 13, color: dark ? "#666" : "#999", lineHeight: 1.7, marginBottom: 32, fontWeight: 300 }}>{product.tagline}</p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontSize: 22, fontWeight: 300, letterSpacing: -0.5, color: fg }}>${product.price}</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={() => navigate("product", product)} style={{ padding: "8px 16px", background: "transparent", border: `1px solid ${border}`, color: fg, fontSize: 11, letterSpacing: 1, cursor: "pointer", transition: "all 0.2s" }}>
+            ДЕТАЛИ
+          </button>
+          <button onClick={() => addToCart(product)} style={{ padding: "8px 16px", background: ACCENT, border: "none", color: "#000", fontSize: 11, fontWeight: 600, letterSpacing: 1, cursor: "pointer" }}>
+            + АРХИВ
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-</body>
-</html>
+// ─── HOME ────────────────────────────────────────────────
+function HomePage({ dark, fg, border, products, navigate, addToCart }) {
+  const [scrollY, setScrollY] = useState(0);
+  useEffect(() => {
+    const h = () => setScrollY(window.scrollY);
+    window.addEventListener("scroll", h);
+    return () => window.removeEventListener("scroll", h);
+  }, []);
+
+  const muted = dark ? "#666" : "#999";
+
+  return (
+    <div>
+      {/* HERO */}
+      <section style={{ height: "100vh", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", position: "relative", overflow: "hidden", paddingTop: 64 }}>
+        <div style={{ position: "absolute", inset: 0, backgroundImage: `linear-gradient(${ACCENT}08 1px, transparent 1px), linear-gradient(90deg, ${ACCENT}08 1px, transparent 1px)`, backgroundSize: "60px 60px", transform: `translateY(${scrollY * 0.3}px)` }} />
+        <div style={{ position: "absolute", width: 700, height: 700, borderRadius: "50%", background: `radial-gradient(circle at 40% 40%, ${ACCENT}1a, transparent 70%)`, top: "50%", left: "50%", transform: "translate(-50%, -60%)", animation: "float 10s ease-in-out infinite" }} />
+
+        <div style={{ animation: "float 6s ease-in-out infinite", marginBottom: 60 }}>
+          <Orb size={180} />
+        </div>
+
+        <div style={{ textAlign: "center", position: "relative", animation: "fadeUp 0.9s ease both" }}>
+          <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 11, letterSpacing: 4, color: ACCENT, marginBottom: 20, opacity: 0.8 }}>GENETIC ARCHIVE · EST. 2026</p>
+          <h1 style={{ fontSize: "clamp(48px, 9vw, 96px)", fontWeight: 600, letterSpacing: -3, lineHeight: 0.92, marginBottom: 32, color: fg }}>
+            Генетика.<br /><span style={{ color: ACCENT }}>Закодированная</span><br />природой.
+          </h1>
+          <p style={{ fontSize: 18, color: muted, maxWidth: 460, margin: "0 auto 48px", lineHeight: 1.75, fontWeight: 300 }}>
+            Коллекционные архивные экземпляры. Верифицированная генетика. Каждое семя — уникальный код природы.
+          </p>
+          <div style={{ display: "flex", gap: 16, justifyContent: "center" }}>
+            <button onClick={() => navigate("catalog")} style={{ padding: "16px 40px", background: ACCENT, color: "#000", border: "none", fontSize: 13, fontWeight: 700, letterSpacing: 1.5, cursor: "pointer", transition: "transform 0.3s" }}
+              onMouseEnter={e => e.target.style.transform = "scale(1.04)"}
+              onMouseLeave={e => e.target.style.transform = "scale(1)"}>
+              ИССЛЕДОВАТЬ →
+            </button>
+            <button onClick={() => navigate("catalog")} style={{ padding: "16px 40px", background: "transparent", color: fg, border: `1px solid ${border}`, fontSize: 13, letterSpacing: 1.5, cursor: "pointer", transition: "border-color 0.3s" }}
+              onMouseEnter={e => e.target.style.borderColor = ACCENT}
+              onMouseLeave={e => e.target.style.borderColor = border}>
+              КОЛЛЕКЦИЯ
+            </button>
+          </div>
+        </div>
+
+        <div style={{ position: "absolute", bottom: 40, left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, opacity: 0.25 }}>
+          <span style={{ fontSize: 10, letterSpacing: 4, fontFamily: "'Space Mono', monospace", color: fg }}>SCROLL</span>
+          <div style={{ width: 1, height: 40, background: `linear-gradient(${fg}, transparent)` }} />
+        </div>
+      </section>
+
+      {/* STATS */}
+      <section style={{ padding: "80px 40px", borderTop: `1px solid ${border}`, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 0 }}>
+        {[["2,847", "Архивных экземпляров"], ["12", "Генетических линий"], ["99.7%", "Стабильность верификации"]].map(([n, l], i) => (
+          <div key={i} style={{ textAlign: "center", padding: "40px 20px", borderRight: i < 2 ? `1px solid ${border}` : "none" }}>
+            <div style={{ fontSize: 52, fontWeight: 300, letterSpacing: -2, color: ACCENT, marginBottom: 8 }}>{n}</div>
+            <div style={{ fontSize: 11, color: muted, letterSpacing: 2, fontFamily: "'Space Mono', monospace" }}>{l.toUpperCase()}</div>
+          </div>
+        ))}
+      </section>
+
+      {/* FEATURED */}
+      <section style={{ padding: "80px 40px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 60 }}>
+          <div>
+            <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 14 }}>FEATURED COLLECTION</p>
+            <h2 style={{ fontSize: 52, fontWeight: 300, letterSpacing: -2, color: fg }}>Избранная<br />коллекция</h2>
+          </div>
+          <span onClick={() => navigate("catalog")} style={{ fontSize: 12, cursor: "pointer", color: muted, letterSpacing: 1 }}
+            onMouseEnter={e => e.target.style.color = ACCENT}
+            onMouseLeave={e => e.target.style.color = muted}>
+            СМОТРЕТЬ ВСЕ →
+          </span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 24 }}>
+          {products.slice(0, 3).map(p => <ProductCard key={p.id} product={p} dark={dark} fg={fg} border={border} navigate={navigate} addToCart={addToCart} />)}
+        </div>
+      </section>
+
+      {/* MANIFESTO */}
+      <section style={{ padding: "120px 40px", textAlign: "center", background: dark ? "#050505" : "#f0f0ee", borderTop: `1px solid ${border}`, borderBottom: `1px solid ${border}` }}>
+        <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 40 }}>/ / ФИЛОСОФИЯ</p>
+        <h2 style={{ fontSize: "clamp(32px, 5vw, 68px)", fontWeight: 300, lineHeight: 1.25, maxWidth: 860, margin: "0 auto", letterSpacing: -1.5, color: fg }}>
+          Мы не продаём продукт.<br />Мы <em style={{ color: ACCENT, fontStyle: "italic" }}>сохраняем</em> генетику.<br />Каждое семя — это код.
+        </h2>
+      </section>
+    </div>
+  );
+}
+
+// ─── CATALOG ─────────────────────────────────────────────
+function CatalogPage({ dark, fg, border, products, navigate, addToCart, filter, setFilter, search, setSearch }) {
+  const muted = dark ? "#666" : "#999";
+  return (
+    <div style={{ paddingTop: 64, minHeight: "100vh", padding: "100px 40px 80px" }}>
+      <div style={{ marginBottom: 60, animation: "fadeUp 0.7s ease both" }}>
+        <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 16 }}>GENETIC CATALOG</p>
+        <h1 style={{ fontSize: 64, fontWeight: 300, letterSpacing: -3, marginBottom: 40, color: fg }}>Архив<br />коллекций</h1>
+        <div style={{ position: "relative", maxWidth: 400, marginBottom: 28 }}>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск по архиву..."
+            style={{ width: "100%", padding: "14px 20px 14px 44px", background: "transparent", border: `1px solid ${border}`, color: fg, fontSize: 14, outline: "none", fontFamily: "inherit" }} />
+          <span style={{ position: "absolute", left: 16, top: "50%", transform: "translateY(-50%)", fontSize: 18, opacity: 0.35, color: fg }}>⌕</span>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {["Все", "Signature", "Reserve", "Archive"].map(f => (
+            <button key={f} onClick={() => setFilter(f)} style={{
+              padding: "8px 20px", background: filter === f ? ACCENT : "transparent",
+              border: `1px solid ${filter === f ? ACCENT : border}`,
+              color: filter === f ? "#000" : fg,
+              fontSize: 11, letterSpacing: 1.5, cursor: "pointer",
+              fontFamily: "'Space Mono', monospace", fontWeight: filter === f ? 700 : 400,
+              transition: "all 0.2s",
+            }}>
+              {f.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {products.length === 0
+        ? <div style={{ textAlign: "center", padding: "80px 20px" }}>
+            <div style={{ fontSize: 48, marginBottom: 20, opacity: 0.2, color: fg }}>◇</div>
+            <p style={{ fontFamily: "'Space Mono', monospace", letterSpacing: 2, color: muted }}>НЕТ РЕЗУЛЬТАТОВ</p>
+          </div>
+        : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 24 }}>
+            {products.map(p => <ProductCard key={p.id} product={p} dark={dark} fg={fg} border={border} navigate={navigate} addToCart={addToCart} />)}
+          </div>
+      }
+    </div>
+  );
+}
+
+// ─── PRODUCT DETAIL ──────────────────────────────────────
+function ProductPage({ product, dark, fg, border, navigate, addToCart }) {
+  const [qty, setQty] = useState(1);
+  const muted = dark ? "#666" : "#999";
+  const qrMatrix = useMemo(() => generateQRMatrix(product.id), [product.id]);
+
+  return (
+    <div style={{ paddingTop: 64, minHeight: "100vh" }}>
+      <div style={{ padding: "20px 40px" }}>
+        <span onClick={() => navigate("catalog")} style={{ fontSize: 11, color: muted, cursor: "pointer", letterSpacing: 2, fontFamily: "'Space Mono', monospace" }}
+          onMouseEnter={e => e.target.style.color = ACCENT}
+          onMouseLeave={e => e.target.style.color = muted}>
+          ← КАТАЛОГ
+        </span>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", minHeight: "80vh" }}>
+        {/* Visual */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", background: dark ? "#050505" : "#f5f5f3", borderRight: `1px solid ${border}`, position: "relative", minHeight: 500 }}>
+          <div style={{ position: "absolute", inset: 0, background: `radial-gradient(circle at 50% 50%, ${ACCENT}11, transparent 70%)` }} />
+          <div style={{ animation: "float 6s ease-in-out infinite" }}>
+            <Orb size={240} />
+          </div>
+        </div>
+
+        {/* Info */}
+        <div style={{ padding: "60px 60px", animation: "fadeUp 0.7s ease both" }}>
+          <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 12 }}>{product.collection}</div>
+          <h1 style={{ fontSize: 56, fontWeight: 500, letterSpacing: -2, marginBottom: 16, color: fg }}>{product.name}</h1>
+          <p style={{ fontSize: 14, color: muted, lineHeight: 1.85, marginBottom: 40, fontWeight: 300 }}>{product.description}</p>
+
+          {[["Стабильность", `${product.specs.stability}%`], ["Редкость", getRarityStars(product.specs.rarity)], ["Поколение", product.specs.generation], ["Происхождение", product.specs.origin]].map(([k, v]) => (
+            <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "14px 0", borderBottom: `1px solid ${border}` }}>
+              <span style={{ fontSize: 12, color: muted, letterSpacing: 0.5 }}>{k}</span>
+              <span style={{ fontSize: 13, fontFamily: k === "Редкость" ? "'Space Mono', monospace" : "inherit", color: k === "Редкость" ? ACCENT : fg, letterSpacing: 0.5 }}>{v}</span>
+            </div>
+          ))}
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "32px 0" }}>
+            {product.tags.map(t => <span key={t} style={{ padding: "4px 12px", border: `1px solid ${border}`, fontSize: 11, color: muted }}>{t}</span>)}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 24, marginBottom: 28 }}>
+            <div>
+              <div style={{ fontSize: 10, color: muted, letterSpacing: 2, marginBottom: 6, fontFamily: "'Space Mono', monospace" }}>ЦЕНА</div>
+              <div style={{ fontSize: 40, fontWeight: 300, letterSpacing: -1, color: fg }}>${product.price}</div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", border: `1px solid ${border}` }}>
+              <button onClick={() => setQty(Math.max(1, qty - 1))} style={{ width: 44, height: 52, background: "transparent", border: "none", color: fg, fontSize: 20, cursor: "pointer" }}>−</button>
+              <span style={{ padding: "0 20px", fontSize: 14, color: fg }}>{qty}</span>
+              <button onClick={() => setQty(qty + 1)} style={{ width: 44, height: 52, background: "transparent", border: "none", color: fg, fontSize: 20, cursor: "pointer" }}>+</button>
+            </div>
+          </div>
+
+          <button onClick={() => { for (let i = 0; i < qty; i++) addToCart(product); }} style={{ width: "100%", padding: 18, background: ACCENT, border: "none", color: "#000", fontSize: 13, fontWeight: 700, letterSpacing: 2, cursor: "pointer", transition: "opacity 0.2s" }}
+            onMouseEnter={e => e.target.style.opacity = 0.88}
+            onMouseLeave={e => e.target.style.opacity = 1}>
+            ДОБАВИТЬ В АРХИВ — ${product.price * qty}
+          </button>
+        </div>
+      </div>
+
+      {/* SEED PASSPORT */}
+      <div style={{ margin: "0 40px 80px", padding: 60, border: `1px solid ${border}`, background: dark ? "#050505" : "#f8f8f6", animation: "fadeUp 0.9s 0.2s ease both" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 48, flexWrap: "wrap", gap: 24 }}>
+          <div>
+            <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 14 }}>SEED PASSPORT</p>
+            <h2 style={{ fontSize: 40, fontWeight: 300, letterSpacing: -1.5, color: fg }}>Генетический паспорт</h2>
+          </div>
+          {/* QR Code */}
+          <div style={{ padding: 10, background: "#fff", display: "inline-block" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(21, 7px)", gap: 1 }}>
+              {qrMatrix.flat().map((cell, i) => <div key={i} style={{ width: 7, height: 7, background: cell ? "#000" : "#fff" }} />)}
+            </div>
+            <div style={{ textAlign: "center", marginTop: 6, fontSize: 8, color: "#000", fontFamily: "'Space Mono', monospace", letterSpacing: 1.5 }}>{product.id}</div>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, marginBottom: 24 }}>
+          {/* UID */}
+          <div style={{ padding: 32, border: `1px solid ${border}` }}>
+            <p style={{ fontSize: 10, letterSpacing: 3, color: ACCENT, marginBottom: 16, fontFamily: "'Space Mono', monospace" }}>UNIQUE IDENTIFIER</p>
+            <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 32, fontWeight: 700, letterSpacing: 3, color: fg, animation: "flicker 8s ease infinite" }}>{product.id}</div>
+            <div style={{ marginTop: 16, display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {Array.from(product.id).map((c, i) => (
+                <span key={i} style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, color: /\d/.test(c) ? ACCENT : dark ? "#444" : "#bbb" }}>
+                  {c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Genetic Map */}
+          <div style={{ padding: 32, border: `1px solid ${border}` }}>
+            <p style={{ fontSize: 10, letterSpacing: 3, color: ACCENT, marginBottom: 16, fontFamily: "'Space Mono', monospace" }}>GENETIC MAP</p>
+            <div style={{ display: "flex", gap: 2, alignItems: "flex-end", height: 80, marginBottom: 10 }}>
+              {Array.from({ length: 32 }, (_, i) => {
+                const h = 20 + Math.abs(Math.sin(i * 0.7 + product.id.charCodeAt(i % product.id.length) * 0.1) * 60);
+                const isActive = i % 7 === 0 || i % 11 === 0;
+                return <div key={i} style={{ flex: 1, height: `${h}%`, background: isActive ? ACCENT : dark ? "#252525" : "#ddd", borderRadius: "2px 2px 0 0" }} />;
+              })}
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 9, color: dark ? "#444" : "#bbb", fontFamily: "'Space Mono', monospace" }}>LOCUS A</span>
+              <span style={{ fontSize: 9, color: ACCENT, fontFamily: "'Space Mono', monospace" }}>◆ ACTIVE MARKERS</span>
+              <span style={{ fontSize: 9, color: dark ? "#444" : "#bbb", fontFamily: "'Space Mono', monospace" }}>LOCUS Z</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Terminal block */}
+        <div style={{ padding: 28, border: `1px solid ${border}`, position: "relative", overflow: "hidden", fontFamily: "'Space Mono', monospace", fontSize: 12, lineHeight: 2.2, background: dark ? "#020202" : "#fafaf8" }}>
+          <div style={{ position: "absolute", left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${ACCENT}, transparent)`, animation: "scan 4s ease-in-out infinite", opacity: 0.6 }} />
+          <p style={{ color: ACCENT }}>// TERRACODE VERIFICATION SYSTEM v2.6</p>
+          <p style={{ color: dark ? "#555" : "#999" }}>SPECIMEN_ID: <span style={{ color: fg }}>{product.id}</span></p>
+          <p style={{ color: dark ? "#555" : "#999" }}>NAME: <span style={{ color: fg }}>{product.name.toUpperCase()}</span></p>
+          <p style={{ color: dark ? "#555" : "#999" }}>COLLECTION: <span style={{ color: fg }}>{product.collection.toUpperCase()}</span></p>
+          <p style={{ color: dark ? "#555" : "#999" }}>STABILITY_INDEX: <span style={{ color: ACCENT }}>{product.specs.stability}%</span></p>
+          <p style={{ color: dark ? "#555" : "#999" }}>GENERATION: <span style={{ color: fg }}>{product.specs.generation}</span></p>
+          <p style={{ color: dark ? "#555" : "#999" }}>ORIGIN: <span style={{ color: fg }}>{product.specs.origin.toUpperCase()}</span></p>
+          <p style={{ color: ACCENT }}>STATUS: ✓ VERIFIED AND ARCHIVED<span style={{ animation: "cursor-blink 1s ease infinite" }}>_</span></p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── CART ────────────────────────────────────────────────
+function CartPage({ cart, dark, fg, border, navigate, removeFromCart, updateQty, cartTotal }) {
+  const muted = dark ? "#666" : "#999";
+  return (
+    <div style={{ paddingTop: 64, minHeight: "100vh", padding: "100px 40px 80px" }}>
+      <div style={{ animation: "fadeUp 0.7s ease both", marginBottom: 60 }}>
+        <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 14 }}>ARCHIVE CART</p>
+        <h1 style={{ fontSize: 64, fontWeight: 300, letterSpacing: -3, color: fg }}>Ваш архив</h1>
+      </div>
+
+      {cart.length === 0
+        ? <div style={{ textAlign: "center", padding: "120px 20px" }}>
+            <div style={{ fontSize: 72, marginBottom: 24, opacity: 0.12, color: fg }}>◇</div>
+            <p style={{ color: muted, letterSpacing: 3, fontFamily: "'Space Mono', monospace", marginBottom: 40 }}>АРХИВ ПУСТ</p>
+            <button onClick={() => navigate("catalog")} style={{ padding: "14px 48px", background: ACCENT, border: "none", color: "#000", fontWeight: 700, cursor: "pointer", letterSpacing: 2, fontSize: 12 }}>ПЕРЕЙТИ В КАТАЛОГ →</button>
+          </div>
+        : <div style={{ display: "grid", gridTemplateColumns: "1fr 360px", gap: 32, alignItems: "start" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              {cart.map(item => (
+                <div key={item.id} style={{ display: "flex", gap: 24, padding: 28, border: `1px solid ${border}`, background: dark ? "#0a0a0a" : "#fff", alignItems: "center" }}>
+                  <div style={{ flexShrink: 0 }}><Orb size={56} glow={false} /></div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 9, color: ACCENT, letterSpacing: 3, marginBottom: 4 }}>{item.id}</div>
+                    <div style={{ fontSize: 18, fontWeight: 500, color: fg, marginBottom: 2 }}>{item.name}</div>
+                    <div style={{ fontSize: 12, color: muted }}>{item.collection}</div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", border: `1px solid ${border}` }}>
+                    <button onClick={() => updateQty(item.id, -1)} style={{ width: 36, height: 36, background: "transparent", border: "none", color: fg, cursor: "pointer", fontSize: 16 }}>−</button>
+                    <span style={{ padding: "0 14px", fontSize: 13, color: fg }}>{item.qty}</span>
+                    <button onClick={() => updateQty(item.id, 1)} style={{ width: 36, height: 36, background: "transparent", border: "none", color: fg, cursor: "pointer", fontSize: 16 }}>+</button>
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 300, minWidth: 72, textAlign: "right", color: fg }}>${item.price * item.qty}</div>
+                  <button onClick={() => removeFromCart(item.id)} style={{ background: "none", border: "none", color: muted, cursor: "pointer", fontSize: 16, opacity: 0.4, padding: "8px" }}
+                    onMouseEnter={e => e.target.style.opacity = 1}
+                    onMouseLeave={e => e.target.style.opacity = 0.4}>✕</button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ padding: 36, border: `1px solid ${border}`, background: dark ? "#0a0a0a" : "#fff", position: "sticky", top: 80 }}>
+              <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 3, color: ACCENT, marginBottom: 24 }}>СВОДКА ЗАКАЗА</p>
+              {cart.map(i => (
+                <div key={i.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, fontSize: 13, color: muted }}>
+                  <span>{i.name} × {i.qty}</span><span>${i.price * i.qty}</span>
+                </div>
+              ))}
+              <div style={{ borderTop: `1px solid ${border}`, margin: "24px 0", paddingTop: 24, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                <span style={{ fontSize: 13, color: fg }}>Итого</span>
+                <span style={{ fontSize: 28, fontWeight: 300, letterSpacing: -1, color: fg }}>${cartTotal}</span>
+              </div>
+              <button onClick={() => navigate("checkout")} style={{ width: "100%", padding: 16, background: ACCENT, border: "none", color: "#000", fontSize: 12, fontWeight: 700, letterSpacing: 2, cursor: "pointer", marginBottom: 10, transition: "opacity 0.2s" }}
+                onMouseEnter={e => e.target.style.opacity = 0.85}
+                onMouseLeave={e => e.target.style.opacity = 1}>
+                ОФОРМИТЬ ЗАКАЗ
+              </button>
+              <button onClick={() => navigate("catalog")} style={{ width: "100%", padding: 14, background: "transparent", border: `1px solid ${border}`, color: fg, fontSize: 11, cursor: "pointer", letterSpacing: 1.5 }}>
+                ПРОДОЛЖИТЬ ВЫБОР
+              </button>
+            </div>
+          </div>
+      }
+    </div>
+  );
+}
+
+// ─── CHECKOUT ────────────────────────────────────────────
+function CheckoutPage({ dark, fg, border, navigate, cartTotal }) {
+  const [form, setForm] = useState({ name: "", contact: "", method: "Telegram" });
+  const [submitted, setSubmitted] = useState(false);
+  const muted = dark ? "#666" : "#999";
+
+  if (submitted) return (
+    <div style={{ paddingTop: 64, minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", textAlign: "center", gap: 28 }}>
+      <div style={{ width: 88, height: 88, borderRadius: "50%", background: ACCENT, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36, animation: "fadeUp 0.5s ease both" }}>✓</div>
+      <h2 style={{ fontSize: 52, fontWeight: 300, letterSpacing: -2, color: fg }}>Заказ принят</h2>
+      <p style={{ color: muted, maxWidth: 420, lineHeight: 1.75 }}>Мы свяжемся с вами через {form.method} в течение 24 часов для подтверждения и деталей оплаты.</p>
+      <button onClick={() => navigate("home")} style={{ padding: "14px 48px", background: ACCENT, border: "none", color: "#000", fontWeight: 700, cursor: "pointer", letterSpacing: 2, fontSize: 12 }}>НА ГЛАВНУЮ</button>
+    </div>
+  );
+
+  return (
+    <div style={{ paddingTop: 64, minHeight: "100vh", padding: "100px 40px 80px", maxWidth: 560, margin: "0 auto" }}>
+      <p style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, letterSpacing: 4, color: ACCENT, marginBottom: 16 }}>CHECKOUT</p>
+      <h1 style={{ fontSize: 52, fontWeight: 300, letterSpacing: -2, marginBottom: 48, color: fg }}>Оформление</h1>
+      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        {[["name", "Ваше имя", "Введите имя"], ["contact", "Контакт", "@username или email"]].map(([k, l, ph]) => (
+          <div key={k}>
+            <label style={{ fontSize: 10, letterSpacing: 2, color: ACCENT, display: "block", marginBottom: 8, fontFamily: "'Space Mono', monospace" }}>{l.toUpperCase()}</label>
+            <input value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} placeholder={ph}
+              style={{ width: "100%", padding: "16px 20px", background: "transparent", border: `1px solid ${border}`, color: fg, fontSize: 14, outline: "none", fontFamily: "inherit" }} />
+          </div>
+        ))}
+        <div>
+          <label style={{ fontSize: 10, letterSpacing: 2, color: ACCENT, display: "block", marginBottom: 8, fontFamily: "'Space Mono', monospace" }}>СПОСОБ СВЯЗИ</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            {["Telegram", "WhatsApp", "Email"].map(m => (
+              <button key={m} onClick={() => setForm({ ...form, method: m })} style={{
+                flex: 1, padding: "14px 0",
+                background: form.method === m ? ACCENT : "transparent",
+                border: `1px solid ${form.method === m ? ACCENT : border}`,
+                color: form.method === m ? "#000" : fg,
+                fontSize: 11, cursor: "pointer", fontWeight: form.method === m ? 700 : 400, letterSpacing: 1, transition: "all 0.2s"
+              }}>{m}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{ padding: 24, border: `1px solid ${border}` }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
+            <span style={{ color: dark ? "#555" : "#999", fontSize: 13 }}>Итого к оплате</span>
+            <span style={{ fontSize: 28, fontWeight: 300, color: fg }}>${cartTotal}</span>
+          </div>
+          <p style={{ fontSize: 10, color: dark ? "#444" : "#bbb", fontFamily: "'Space Mono', monospace", letterSpacing: 1 }}>ОПЛАТА ПО ДОГОВОРЁННОСТИ · CRYPTO / FIAT</p>
+        </div>
+        <button onClick={() => { if (form.name && form.contact) setSubmitted(true); }} style={{ padding: 18, background: form.name && form.contact ? ACCENT : dark ? "#1a1a1a" : "#e0e0e0", border: "none", color: form.name && form.contact ? "#000" : muted, fontSize: 12, fontWeight: 700, letterSpacing: 2, cursor: form.name && form.contact ? "pointer" : "not-allowed", transition: "all 0.3s" }}>
+          ПОДТВЕРДИТЬ ЗАКАЗ →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── ROOT ────────────────────────────────────────────────
+export default function TerraCode() {
+  const [page, setPage] = useState("home");
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [cart, setCart] = useState([]);
+  const [filter, setFilter] = useState("Все");
+  const [search, setSearch] = useState("");
+  const [dark, setDark] = useState(true);
+  const [toast, setToast] = useState("");
+
+  const showToast = msg => { setToast(msg); setTimeout(() => setToast(""), 2800); };
+
+  const addToCart = product => {
+    setCart(prev => {
+      const ex = prev.find(i => i.id === product.id);
+      return ex ? prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i) : [...prev, { ...product, qty: 1 }];
+    });
+    showToast(`${product.name} добавлен в архив`);
+  };
+
+  const removeFromCart = id => setCart(prev => prev.filter(i => i.id !== id));
+  const updateQty = (id, d) => setCart(prev =>
+    prev.map(i => i.id === id ? { ...i, qty: Math.max(1, i.qty + d) } : i).filter(i => i.qty > 0)
+  );
+  const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  const cartCount = cart.reduce((s, i) => s + i.qty, 0);
+
+  const navigate = (p, product = null) => { setSelectedProduct(product); setPage(p); window.scrollTo(0, 0); };
+
+  const filteredProducts = useMemo(() =>
+    PRODUCTS.filter(p => (filter === "Все" || p.collection === filter) &&
+      (p.name.toLowerCase().includes(search.toLowerCase()) || p.tags.some(t => t.toLowerCase().includes(search.toLowerCase())))),
+    [filter, search]
+  );
+
+  const bg = dark ? "#000" : "#f8f8f6";
+  const fg = dark ? "#fff" : "#000";
+  const border = dark ? "#1a1a1a" : "#e8e8e8";
+  const muted = dark ? "#666" : "#999";
+
+  const ctx = { dark, fg, bg, border, muted, navigate, addToCart };
+
+  return (
+    <div style={{ background: bg, color: fg, fontFamily: "'Inter', system-ui, sans-serif", minHeight: "100vh", transition: "background 0.4s, color 0.4s", overflowX: "hidden" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        ::-webkit-scrollbar { width: 3px; }
+        ::-webkit-scrollbar-thumb { background: #222; }
+        ::-webkit-scrollbar-track { background: transparent; }
+
+        @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-22px)} }
+        @keyframes pulse-ring { 0%{transform:translate(-50%,-50%) scale(1);opacity:0.5} 100%{transform:translate(-50%,-50%) scale(2.8);opacity:0} }
+        @keyframes fadeUp { from{opacity:0;transform:translateY(36px)} to{opacity:1;transform:translateY(0)} }
+        @keyframes scan { 0%,100%{top:0%} 50%{top:90%} }
+        @keyframes flicker { 0%,100%{opacity:1} 91%{opacity:1} 92%{opacity:0.75} 93%{opacity:1} }
+        @keyframes cursor-blink { 0%,100%{opacity:1} 50%{opacity:0} }
+        @keyframes toast-in { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+        @keyframes slide-nav { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+
+        button:focus { outline: none; }
+        input:focus { outline: 1px solid ${ACCENT}; outline-offset: -1px; }
+      `}</style>
+
+      {/* NAVBAR */}
+      <nav style={{
+        position: "fixed", top: 0, left: 0, right: 0, zIndex: 100,
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+        padding: "0 40px", height: 60,
+        background: dark ? "rgba(0,0,0,0.88)" : "rgba(248,248,246,0.88)",
+        backdropFilter: "blur(20px) saturate(1.5)",
+        borderBottom: `1px solid ${border}`,
+        animation: "slide-nav 0.5s ease both",
+      }}>
+        <span onClick={() => navigate("home")} style={{ fontFamily: "'Space Mono', monospace", fontSize: 13, letterSpacing: 3, fontWeight: 700, cursor: "pointer", userSelect: "none" }}>
+          TERRA<span style={{ color: ACCENT }}>CODE</span>
+        </span>
+
+        <div style={{ display: "flex", gap: 28, alignItems: "center" }}>
+          {[["home", "ГЛАВНАЯ"], ["catalog", "КАТАЛОГ"]].map(([p, l]) => (
+            <span key={p} onClick={() => navigate(p)} style={{ fontSize: 11, letterSpacing: 2, opacity: page === p ? 1 : 0.45, color: page === p ? ACCENT : fg, fontWeight: page === p ? 600 : 300, cursor: "pointer", transition: "all 0.2s", fontFamily: "'Space Mono', monospace" }}
+              onMouseEnter={e => { e.target.style.opacity = 1; e.target.style.color = ACCENT; }}
+              onMouseLeave={e => { e.target.style.opacity = page === p ? 1 : 0.45; e.target.style.color = page === p ? ACCENT : fg; }}>
+              {l}
+            </span>
+          ))}
+
+          <button onClick={() => setDark(!dark)} style={{ background: "transparent", border: `1px solid ${border}`, color: fg, padding: "5px 12px", fontSize: 10, cursor: "pointer", letterSpacing: 1, fontFamily: "'Space Mono', monospace", transition: "all 0.2s" }}
+            onMouseEnter={e => e.target.style.borderColor = ACCENT}
+            onMouseLeave={e => e.target.style.borderColor = border}>
+            {dark ? "◐ LIGHT" : "◑ DARK"}
+          </button>
+
+          <span onClick={() => navigate("cart")} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 11, letterSpacing: 2, fontFamily: "'Space Mono', monospace", opacity: 0.7, transition: "opacity 0.2s" }}
+            onMouseEnter={e => e.currentTarget.style.opacity = 1}
+            onMouseLeave={e => e.currentTarget.style.opacity = 0.7}>
+            АРХИВ
+            {cartCount > 0 && <span style={{ background: ACCENT, color: "#000", borderRadius: "50%", width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight: 700 }}>{cartCount}</span>}
+          </span>
+        </div>
+      </nav>
+
+      {/* TOAST */}
+      {toast && (
+        <div style={{ position: "fixed", bottom: 28, right: 28, zIndex: 999, background: ACCENT, color: "#000", padding: "11px 22px", fontSize: 12, fontWeight: 600, animation: "toast-in 0.3s ease both", letterSpacing: 0.5 }}>
+          {toast}
+        </div>
+      )}
+
+      {/* PAGES */}
+      {page === "home" && <HomePage {...ctx} products={PRODUCTS} />}
+      {page === "catalog" && <CatalogPage {...ctx} products={filteredProducts} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} />}
+      {page === "product" && selectedProduct && <ProductPage {...ctx} product={selectedProduct} />}
+      {page === "cart" && <CartPage {...ctx} cart={cart} removeFromCart={removeFromCart} updateQty={updateQty} cartTotal={cartTotal} />}
+      {page === "checkout" && <CheckoutPage {...ctx} cartTotal={cartTotal} />}
+
+      {/* FOOTER */}
+      <footer style={{ padding: "48px 40px", borderTop: `1px solid ${border}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+        <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 11, letterSpacing: 3, opacity: 0.35, color: fg }}>TERRA<span style={{ color: ACCENT }}>CODE</span> © 2026</span>
+        <span style={{ fontSize: 10, opacity: 0.25, letterSpacing: 1, fontFamily: "'Space Mono', monospace", color: fg }}>18+ · ТОЛЬКО ДЛЯ КОЛЛЕКЦИОННЫХ ЦЕЛЕЙ</span>
+      </footer>
+    </div>
+  );
+}
